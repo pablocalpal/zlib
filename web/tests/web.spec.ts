@@ -610,6 +610,7 @@ test("bootstrap, settings, zlib discovery, TUI search parity, and mobile discove
 
   await page.getByRole("button", { name: "退出管理端" }).click();
   await expect(page.locator('[name="Password"]')).toBeVisible();
+  await page.locator('[name="Username"]').fill("admin");
   await page.locator('[name="Password"]').fill(password);
   await page.locator(".gate form >button").click();
   await expect(page.getByRole("searchbox")).toBeVisible();

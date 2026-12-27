@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import {
   Navigate,
   NavLink,
@@ -40,6 +40,7 @@ import {
   ui,
   useAPI,
   useT,
+  type ManagedUser,
   type Options,
   type Palette,
   type Profile,
@@ -298,6 +299,7 @@ function Security() {
   const session = useAPI<Session>("session");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const user = session.data?.user;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = e.currentTarget;
@@ -316,8 +318,15 @@ function Security() {
   }
   return (
     <form className="panel stack" onSubmit={submit}>
+      {user && (
+        <p className="settings-hint">
+          {t("Signed in as", "当前用户")}{" "}
+          <strong className="break-all">{user.username}</strong> ·{" "}
+          {user.role === "admin" ? t("Admin", "管理员") : t("Member", "成员")}
+        </p>
+      )}
       <label>
-        {t("Current password", "当前管理密码")}
+        {t("Current password", "当前密码")}
         <input
           name="Current"
           type="password"
@@ -352,7 +361,7 @@ function Security() {
       {error && (
         <p role="alert" id="password-error">
           {error === "invalid_login"
-            ? t("Check your current password.", "请检查当前管理密码。")
+            ? t("Check your current password.", "请检查当前密码。")
             : msg(error)}
         </p>
       )}
@@ -368,12 +377,203 @@ function Security() {
       <Action
         title={t("Sign out other devices", "退出其他设备")}
         confirm={t(
-          "All other browsers will need the admin password to sign in again.",
-          "其他浏览器需要重新输入管理密码登录。",
+          "Other browsers signed in as this user will need the password again.",
+          "该用户在其他浏览器的登录需要使用密码重新登录。",
         )}
         run={() => api("session/revoke", {})}
       />
     </form>
+  );
+}
+
+function UserRow({ user }: { user: ManagedUser }) {
+  const t = useT();
+  const [resetting, setResetting] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function reset(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setBusy(true);
+    setError("");
+    try {
+      await api(
+        `users/${user.id}/password`,
+        Object.fromEntries(new FormData(form)),
+        "POST",
+      );
+      form.reset();
+      setResetting(false);
+      await refresh();
+      toast(t("Password updated", "密码已更新"));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-[var(--line)] py-3 first:border-t-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <strong className="break-all">{user.username}</strong>
+          <small className="ml-2 text-[var(--muted)]">
+            {user.role === "admin"
+              ? t("Administrator", "管理员")
+              : t("Member", "成员")}
+            {" · "}
+            {t(
+              `${user.sessions} active sessions`,
+              `${user.sessions} 个活跃会话`,
+            )}
+          </small>
+          {user.role === "admin" && (
+            <small className="ml-2 text-[var(--muted)]">
+              · {t("Manage in Security", "请在「安全」中管理")}
+            </small>
+          )}
+        </div>
+        {user.role === "member" && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setResetting(!resetting);
+                setError("");
+              }}
+            >
+              {resetting
+                ? t("Cancel reset", "取消重置")
+                : t("Reset password", "重置密码")}
+            </Button>
+            <Action
+              title={t("Remove user", "移除用户")}
+              confirm={t(
+                `Remove ${user.username}? Their saved Kindle settings are deleted and their sessions end. Saved books on the server stay.`,
+                `移除 ${user.username}？其保存的 Kindle 配置会被删除，登录会话会结束。服务器已保存的图书会保留。`,
+              )}
+              run={async () => {
+                await api(`users/${user.id}`, undefined, "DELETE");
+                toast(t("User removed", "用户已移除"));
+              }}
+            />
+          </div>
+        )}
+      </div>
+      {resetting && (
+        <form className="stack" onSubmit={reset}>
+          <label>
+            {t("New password", "新密码")}
+            <input
+              name="Password"
+              type="password"
+              required
+              minLength={12}
+              autoComplete="new-password"
+            />
+            <small>
+              {t(
+                "Use at least 12 characters. Their other sessions will end.",
+                "请使用至少 12 个字符。该用户的其他会话将结束。",
+              )}
+            </small>
+          </label>
+          {error && <p role="alert">{msg(error)}</p>}
+          <div>
+            <Button disabled={busy}>
+              {busy
+                ? t("Saving…", "正在保存…")
+                : t("Save password", "保存密码")}
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Users() {
+  const t = useT();
+  const users = useAPI<ManagedUser[]>("users");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function add(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setBusy(true);
+    setError("");
+    try {
+      await api("users", Object.fromEntries(new FormData(form)), "POST");
+      form.reset();
+      await refresh();
+      toast(t("User added", "用户已添加"));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <form className="panel stack" onSubmit={add}>
+        <div>
+          <h3>{t("Add a user", "添加用户")}</h3>
+          <p className="settings-hint">
+            {t(
+              "Each user signs in with their own password and saves their own Kindle email and SMTP settings.",
+              "每位用户使用自己的密码登录，并保存自己的 Kindle 邮箱和 SMTP 配置。",
+            )}
+          </p>
+        </div>
+        <label>
+          {t("Username", "用户名")}
+          <input
+            name="Username"
+            required
+            maxLength={64}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={t(
+              "reader or reader@example.com",
+              "reader 或 reader@example.com",
+            )}
+          />
+        </label>
+        <label>
+          {t("Temporary password", "临时密码")}
+          <input
+            name="Password"
+            type="password"
+            required
+            minLength={12}
+            autoComplete="new-password"
+          />
+          <small>
+            {t(
+              "Use at least 12 characters. Share it with the user privately.",
+              "请使用至少 12 个字符，并私下告知用户。",
+            )}
+          </small>
+        </label>
+        {error && <p role="alert">{msg(error)}</p>}
+        <Button disabled={busy}>
+          {busy ? t("Adding…", "正在添加…") : t("Add user", "添加用户")}
+        </Button>
+      </form>
+      <div className="panel stack">
+        <h3>{t("Users", "用户")}</h3>
+        {users.error && <p role="alert">{msg(users.error.message)}</p>}
+        {users.data?.map((user) => (
+          <UserRow key={user.id} user={user} />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -494,8 +694,9 @@ export default function Preferences({
   const location = useLocation();
   const resume = ui((state) => state.resume);
   const t = useT();
-  const tabs: Record<string, [string, typeof Search]> = {
+  const allTabs: Record<string, [string, typeof Search]> = {
     account: [t("Account", "账号"), CircleUserRound],
+    users: [t("Users", "用户"), CircleUserRound],
     appearance: [t("Appearance", "外观"), PaletteIcon],
     security: [t("Security", "安全"), ShieldCheck],
     search: [t("Search", "搜索"), Search],
@@ -508,8 +709,21 @@ export default function Preferences({
     network: [t("Network", "网络"), Network],
     about: [t("About", "关于"), Info],
   };
+  const memberTabs = [
+    "appearance",
+    "security",
+    "search",
+    "download",
+    "kindle",
+    "about",
+  ];
+  const tabs: Record<string, [string, typeof Search]> = {};
+  for (const [key, entry] of Object.entries(allTabs)) {
+    if (s.isAdmin || memberTabs.includes(key)) tabs[key] = entry;
+  }
+  const settingsHome = s.isAdmin ? "/settings/account" : "/settings/kindle";
   if (!tab || !Object.hasOwn(tabs, tab)) {
-    return <Navigate to="/settings/account" replace />;
+    return <Navigate to={settingsHome} replace />;
   }
   return (
     <div className="preferences">
@@ -563,6 +777,8 @@ export default function Preferences({
         </div>
         {tab === "account" ? (
           <Account s={s} profile={profile} />
+        ) : tab === "users" ? (
+          <Users />
         ) : tab === "metadata" ? (
           <MetadataSettings />
         ) : tab === "kindle" && s.kindleEnv ? (
@@ -618,8 +834,11 @@ function EnvironmentKindle({ s }: { s: Settings }) {
   const t = useT();
   const k = s.options.Kindle;
   const security = s.kindleEnv?.security;
+  const [to, setTo] = useState(k.to);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => setTo(k.to), [k.to]);
   const fields = [
-    [t("Kindle email", "Kindle 邮箱"), k.to.trim(), "ZLIB_KINDLE_TO"],
     [t("Sender", "发件邮箱"), k.from.trim(), "ZLIB_KINDLE_FROM"],
     [t("SMTP host", "SMTP 服务器"), k.smtp_host.trim(), "ZLIB_SMTP_HOST"],
     [
@@ -640,6 +859,31 @@ function EnvironmentKindle({ s }: { s: Settings }) {
       "ZLIB_SMTP_PWD",
     ],
   ];
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await api(
+        "settings",
+        {
+          Options: {
+            ...s.options,
+            Kindle: { ...k, to: to.trim() },
+          },
+        },
+        "PUT",
+      );
+      await refresh();
+      toast(t("Settings saved", "已保存"));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="panel stack">
       <div className="account-identity">
@@ -657,6 +901,37 @@ function EnvironmentKindle({ s }: { s: Settings }) {
           </p>
         </div>
       </div>
+      <form className="stack" onSubmit={save}>
+        <label>
+          {t("Kindle email", "Kindle 邮箱")}
+          <input
+            name="KindleTo"
+            type="email"
+            autoComplete="email"
+            spellCheck={false}
+            value={to}
+            placeholder="reader@kindle.com"
+            onChange={(e) => {
+              setTo(e.target.value);
+              setError("");
+            }}
+          />
+          <small>
+            {t(
+              "Saved for your account. Leave blank to use the server default, if one is set.",
+              "仅保存到你的账号。留空则使用服务器默认值（如有）。",
+            )}
+          </small>
+        </label>
+        {error && <p role="alert">{msg(error)}</p>}
+        <div>
+          <Button disabled={saving || to.trim() === k.to.trim()}>
+            {saving
+              ? t("Saving…", "正在保存…")
+              : t("Save Kindle email", "保存 Kindle 邮箱")}
+          </Button>
+        </div>
+      </form>
       <dl className="account-facts">
         {fields.map(([label, value, name]) => (
           <div key={name}>
@@ -673,8 +948,8 @@ function EnvironmentKindle({ s }: { s: Settings }) {
       </dl>
       <p className="settings-hint">
         {t(
-          "Edit the server’s .env or kindle.json and restart the service to apply changes. Add the sender to your approved list on Amazon.",
-          "修改服务器的 .env 或 kindle.json 后，重启服务即可生效。发送前请在亚马逊将发件邮箱加入认可列表。",
+          "The server shares the sender and SMTP connection with every user. Edit its .env or kindle.json and restart to change those values. Add the sender to your approved list on Amazon.",
+          "服务器为所有用户共用发件邮箱和 SMTP 连接。修改服务器的 .env 或 kindle.json 并重启后生效。发送前请在亚马逊将发件邮箱加入认可列表。",
         )}
       </p>
     </div>

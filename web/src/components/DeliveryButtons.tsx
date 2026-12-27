@@ -31,22 +31,24 @@ export function DeliveryButtons({
   onSetup?: () => void;
 }) {
   const t = useT();
-  const destinations = [
-    {
-      target: "kindle",
-      icon: Send,
-      label: "Kindle",
-      setup: t("Set up Kindle", "设置 Kindle"),
-      ready: kindleReady(s),
-    },
-    {
-      target: "weread",
-      icon: Smartphone,
-      label: t("WeRead", "微信读书"),
-      setup: t("Connect WeRead", "连接微信读书"),
-      ready: s.weRead,
-    },
-  ] as const;
+  const destinations = (
+    [
+      {
+        target: "kindle",
+        icon: Send,
+        label: "Kindle",
+        setup: t("Set up Kindle", "设置 Kindle"),
+        ready: kindleReady(s),
+      },
+      {
+        target: "weread",
+        icon: Smartphone,
+        label: t("WeRead", "微信读书"),
+        setup: t("Connect WeRead", "连接微信读书"),
+        ready: s.weRead,
+      },
+    ] as const
+  ).filter((destination) => destination.target !== "weread" || s.isAdmin);
   const ext = extension?.trim().toLowerCase().replace(/^\./, "");
   const unsupported = destinations.filter(
     ({ target }) => ext && s.deliveryFormats?.[target]?.includes(ext) === false,

@@ -480,7 +480,14 @@ func (a *webApp) deliverFile(w http.ResponseWriter, r *http.Request) {
 	if !server.Read(w, r, &v) {
 		return
 	}
-	send, code := a.snapshot().prepareDelivery(v.Target)
+	if v.Target == "weread" {
+		if _, role := requestIdentity(r); role != server.RoleAdmin {
+			server.Fail(w, 403, "forbidden")
+			return
+		}
+	}
+	p, _ := a.snapshotForRequest(r)
+	send, code := p.prepareDelivery(v.Target)
 	if code != "" {
 		server.Fail(w, 400, code)
 		return
@@ -518,7 +525,7 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 	if !server.Read(w, r, &v) {
 		return
 	}
-	p := a.snapshot()
+	p, _ := a.snapshotForRequest(r)
 	var send webDelivery
 	folder := "."
 	switch v.Target {
@@ -530,6 +537,12 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
+		if v.Target == "weread" {
+			if _, role := requestIdentity(r); role != server.RoleAdmin {
+				server.Fail(w, 403, "forbidden")
+				return
+			}
+		}
 		var code string
 		send, code = p.prepareDelivery(v.Target)
 		if code != "" {

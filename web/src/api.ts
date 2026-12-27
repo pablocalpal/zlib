@@ -30,11 +30,26 @@ export type Feed = {
   page: number;
 };
 
+export type UserInfo = {
+  id: string;
+  username: string;
+  role: "admin" | "member";
+};
+
 export type Session = {
   setup: boolean;
   authenticated: boolean;
   csrf: string;
   expires: string;
+  sessions: number;
+  user?: UserInfo;
+};
+
+export type ManagedUser = {
+  id: string;
+  username: string;
+  role: "admin" | "member";
+  created_at: string;
   sessions: number;
 };
 
@@ -96,6 +111,9 @@ export type Settings = {
   configured: Record<string, boolean>;
   domains: string[];
   root: string;
+  isAdmin: boolean;
+  username: string;
+  role: "admin" | "member";
 };
 
 export type FavoriteIDs = {
@@ -232,8 +250,20 @@ export function useT() {
 export function msg(code: string) {
   const errors: Record<string, string[]> = {
     invalid_login: [
-      "Check your password or setup token.",
-      "请检查密码或初始化令牌。",
+      "Check your username, password or setup token.",
+      "请检查用户名、密码或初始化令牌。",
+    ],
+    forbidden: [
+      "You do not have permission to do that.",
+      "你没有权限执行此操作。",
+    ],
+    invalid_username: [
+      "Use 1–64 letters, digits, or . _ - @ + characters. Start with a letter or digit.",
+      "用户名需为 1–64 位字母、数字或 . _ - @ + 字符，且以字母或数字开头。",
+    ],
+    username_taken: [
+      "That username is already in use.",
+      "该用户名已被使用。",
     ],
     password_length: [
       "Use a password of 12–256 bytes.",

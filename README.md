@@ -29,7 +29,7 @@ English | [简体中文](README.zh.md)
 🔍 **Search books and articles** — find books and papers; filter results by year, language, and format\
 📚 **Browse** — view favorites, recommendations, popular books, and download history\
 📥 **Download** — view book details and choose a download directory\
-🖥️ **Web UI** — search, browse, download, and send books to Kindle or WeRead from your [browser](docs/web.md)\
+🖥️ **Web UI** — multiple users with separate Kindle and SMTP settings; search, browse, download, and send books to Kindle or WeRead from your [browser](docs/web.md)\
 🐳 **Docker** — run the web UI and OPDS catalog with [Docker Compose](docs/web.md#start-with-docker)\
 📡 **OPDS support** — search, browse, and download books on [OPDS-compatible e-readers](docs/opds.md)\
 🖼️ **Covers** — show book [covers](docs/covers.md) in the terminal\
@@ -108,7 +108,7 @@ Search, browse, download, and send books to Kindle or WeRead from your browser.
 
 - **Download directly or keep a copy**: save books straight to your device, or store a copy on the server to re-download or send again without spending extra quota.
 - **Search & organize**: browse discovery shelves, filter by format, language, and year, and compare favorites with download history to find books not yet downloaded.
-- **Send to your readers**: deliver books to Kindle, import into WeRead by QR code, or enable a password-protected OPDS 1.2 catalog from one settings page.
+- **Users and readers**: create member logins under **Settings → Users**. Each user signs in with their own username and password and saves their own Kindle address and SMTP settings. Deliver books to Kindle, import into WeRead by QR code, or enable a password-protected OPDS 1.2 catalog from one settings page.
 - **Themes, diagnostics & shortcuts**: switch light and dark palettes, test mirrors live, and open the command palette with `Ctrl+K` or `Cmd+K`.
 
 Start the server from a [release](https://github.com/heartleo/zlib/releases)
@@ -123,8 +123,9 @@ Use `zlib serve --port 18767` to choose a port or `zlib serve --port 0` to pick 
 ### First sign-in
 
 1. Open the URL printed at startup (default [127.0.0.1:18766](http://127.0.0.1:18766/)) and paste the one-time setup token from the logs. Keep the logs private.
-2. Set an admin password (12+ characters) and connect Z-Library if prompted. The binary shares your saved CLI login by default.
-3. Search by title, author, or ISBN, then download, save to the server, or send to Kindle or WeRead.
+2. Set the admin password (12+ characters). The admin username is `admin`. Connect Z-Library if prompted. The binary shares your saved CLI login by default.
+3. Add member accounts in **Settings → Users** if more people need access. Each user signs in with their own username and password and can set their own Kindle email and SMTP settings in **Settings → Kindle**.
+4. Search by title, author, or ISBN, then download, save to the server, or send to Kindle or WeRead.
 
 The server accepts local connections only by default. Put it behind
 [HTTPS](docs/web.md#remote-access) for remote access. See the

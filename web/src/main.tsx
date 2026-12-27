@@ -149,12 +149,12 @@ function SignIn({ setup }: { setup: boolean }) {
             <p>
               {setup
                 ? t(
-                    "Create an admin password for this server. You’ll connect Z-Library next.",
-                    "设置此服务器的管理密码，下一步连接 Z-Library。",
+                    "Create the admin account for this server. The username is admin. You’ll connect Z-Library next.",
+                    "创建此服务器的管理员账号，用户名为 admin。下一步连接 Z-Library。",
                   )
                 : t(
-                    "Sign in with your server admin password.",
-                    "使用服务器管理密码登录。",
+                    "Sign in with your username and password.",
+                    "使用用户名和密码登录。",
                   )}
             </p>
             {setup && (
@@ -179,8 +179,21 @@ function SignIn({ setup }: { setup: boolean }) {
                 </small>
               </label>
             )}
+            {!setup && (
+              <label>
+                {t("Username", "用户名")}
+                <input
+                  name="Username"
+                  autoFocus={matchMedia("(pointer:fine)").matches}
+                  required
+                  spellCheck={false}
+                  autoComplete="username"
+                  placeholder={t("Enter username…", "输入用户名…")}
+                />
+              </label>
+            )}
             <label>
-              {t("Admin password", "管理密码")}
+              {setup ? t("Admin password", "管理密码") : t("Password", "密码")}
               <div className="relative">
                 <input
                   name="Password"
@@ -189,7 +202,7 @@ function SignIn({ setup }: { setup: boolean }) {
                   }
                   aria-describedby={error ? "signin-error" : undefined}
                   type={show ? "text" : "password"}
-                  autoFocus={!setup && matchMedia("(pointer:fine)").matches}
+                  autoFocus={setup && matchMedia("(pointer:fine)").matches}
                   required
                   minLength={setup ? 12 : 1}
                   autoComplete={setup ? "new-password" : "current-password"}
@@ -619,7 +632,11 @@ function Library({ s }: { s: Settings }) {
         </div>
       </main>
 
-      <CommandPalette defaults={s.options} connected={s.signedIn} />
+      <CommandPalette
+        defaults={s.options}
+        connected={s.signedIn}
+        isAdmin={s.isAdmin}
+      />
       {help && <HelpDialog close={() => setHelp(false)} />}
       <DraftGuard
         signingOut={leaving}

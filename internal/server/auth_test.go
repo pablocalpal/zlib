@@ -47,11 +47,11 @@ func TestSessionCookieOnLogout(t *testing.T) {
 		{"proxy", "http://books.example/", "https://books.example", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := &auth{sessions: make(map[string]session)}
+			a := &auth{sessions: make(map[string]session), users: map[string]User{"user": {ID: "user", Username: "admin", Role: RoleAdmin}}}
 			r := httptest.NewRequest("POST", tc.target, nil)
 			r.Header.Set("Origin", tc.origin)
 			login := httptest.NewRecorder()
-			a.issue(login, r)
+			a.issue(login, r, "user")
 			issued := login.Result().Cookies()[0]
 			r.AddCookie(issued)
 			r.SetPathValue("action", "logout")

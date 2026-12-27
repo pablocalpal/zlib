@@ -39,9 +39,11 @@ type PaletteItem = {
 export function CommandPalette({
   defaults,
   connected,
+  isAdmin,
 }: {
   connected: boolean;
   defaults: Settings["options"];
+  isAdmin?: boolean;
 }) {
   const opener = useRef<HTMLElement | null>(null);
   const open = ui((s) => s.paletteOpen);
@@ -81,8 +83,8 @@ export function CommandPalette({
     nav("/search?" + params.toString());
   }
 
-  const commands: PaletteItem[] = useMemo(
-    () => [
+  const commands: PaletteItem[] = useMemo(() => {
+    const all: PaletteItem[] = [
       {
         id: "/search",
         label: "/search",
@@ -200,7 +202,7 @@ export function CommandPalette({
         icon: Settings2,
         run: () => {
           close();
-          nav("/settings/account");
+          nav(isAdmin ? "/settings/account" : "/settings/kindle");
         },
       },
       {
@@ -213,9 +215,11 @@ export function CommandPalette({
           nav("/settings/appearance");
         },
       },
-    ],
-    [nav, t],
-  );
+    ];
+    return isAdmin === false
+      ? all.filter((command) => command.id !== "/opds")
+      : all;
+  }, [nav, t, isAdmin]);
 
   const items: PaletteItem[] = useMemo(() => {
     const q = raw.trim();

@@ -86,6 +86,7 @@ func (a *webApp) load() error {
 		}
 	}
 	a.prefs = p
+	a.userPrefs = make(map[string]webPreferences)
 	return nil
 }
 
@@ -94,12 +95,15 @@ func (a *webApp) snapshot() webPreferences {
 	return p
 }
 
-func (a *webApp) snapshotWithProxySource() (webPreferences, string) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	p := a.prefs
+// composeLocked applies deployment-managed proxy and Kindle values. The caller
+// must hold a.mu.
+func (a *webApp) composeLocked(p webPreferences) (webPreferences, string) {
 	if env := a.kindleEnv; env != nil {
-		p.Kindle, p.SMTP = env.config, env.password
+		k := env.config
+		if to := strings.TrimSpace(p.Kindle.To); to != "" {
+			k.To = to
+		}
+		p.Kindle, p.SMTP = k, env.password
 	}
 	// Keep deployment credentials out of saved preferences. Earlier builds
 	// wrote an empty Proxy even when the user never chose a proxy.
@@ -113,8 +117,123 @@ func (a *webApp) snapshotWithProxySource() (webPreferences, string) {
 	return p, "system"
 }
 
+func (a *webApp) snapshotWithProxySource() (webPreferences, string) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.composeLocked(a.prefs)
+}
+
+// withServerSettings keeps server-wide settings under the admin account while
+// preserving the member's own appearance, search, download and Kindle values.
+func withServerSettings(p, base webPreferences) webPreferences {
+	p.Domain = base.Domain
+	p.Retries = base.Retries
+	p.OPDS = base.OPDS
+	p.User = base.User
+	p.Origin = base.Origin
+	p.Reader = base.Reader
+	p.Proxy = base.Proxy
+	p.ProxyDisabled = base.ProxyDisabled
+	p.WeReadProxy = base.WeReadProxy
+	return p
+}
+
+// memberPrefs drops server-wide values before saving a member's file. Active
+// settings are rebuilt with withServerSettings on every read.
+func memberPrefs(p webPreferences) webPreferences {
+	p.Domain = ""
+	p.Retries = 0
+	p.OPDS = false
+	p.User = ""
+	p.Origin = ""
+	p.Reader = server.Password{}
+	p.Proxy = ""
+	p.ProxyDisabled = false
+	p.WeReadProxy = ""
+	return p
+}
+
+// loadUserPrefsLocked starts a member's settings from the admin defaults, then
+// loads that member's saved preferences. Personal delivery secrets never come
+// from the admin account. The caller must hold a.mu.
+func (a *webApp) loadUserPrefsLocked(userID string) webPreferences {
+	p := a.prefs
+	p.Kindle = zlib.KindleConfig{}
+	p.SMTP = ""
+	if err := config.ReadWebUser(userID, "preferences", &p); err != nil {
+		// A missing or unreadable file keeps the defaults. The admin can reset
+		// the member's settings or check directory permissions.
+	}
+	return withServerSettings(p, a.prefs)
+}
+
+// storedPrefsLocked returns the saved preferences for a user. The caller must
+// hold a.mu.
+func (a *webApp) storedPrefsLocked(userID, role string) webPreferences {
+	if userID == "" || role != server.RoleMember {
+		return a.prefs
+	}
+	if a.userPrefs == nil {
+		a.userPrefs = make(map[string]webPreferences)
+	}
+	if p, ok := a.userPrefs[userID]; ok {
+		return p
+	}
+	p := a.loadUserPrefsLocked(userID)
+	a.userPrefs[userID] = p
+	return p
+}
+
+// snapshotFor returns the active preferences for a user. Admins and requests
+// without a user context (tests and background catalog work) use the global
+// preferences file.
+func (a *webApp) snapshotFor(userID, role string) (webPreferences, string) {
+	if userID == "" || role != server.RoleMember {
+		return a.snapshotWithProxySource()
+	}
+	a.mu.RLock()
+	p, ok := a.userPrefs[userID]
+	if ok {
+		out, source := a.composeLocked(withServerSettings(p, a.prefs))
+		a.mu.RUnlock()
+		return out, source
+	}
+	a.mu.RUnlock()
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p, ok = a.userPrefs[userID]; ok {
+		return a.composeLocked(withServerSettings(p, a.prefs))
+	}
+	p = a.loadUserPrefsLocked(userID)
+	if a.userPrefs == nil {
+		a.userPrefs = make(map[string]webPreferences)
+	}
+	a.userPrefs[userID] = p
+	return a.composeLocked(p)
+}
+
+func requestIdentity(r *http.Request) (string, string) {
+	if u, ok := server.CurrentUser(r); ok {
+		return u.ID, u.Role
+	}
+	return "", server.RoleAdmin
+}
+
+func (a *webApp) snapshotForRequest(r *http.Request) (webPreferences, string) {
+	userID, role := requestIdentity(r)
+	return a.snapshotFor(userID, role)
+}
+
 func (a *webApp) settings(w http.ResponseWriter, r *http.Request) {
-	p, proxySource := a.snapshotWithProxySource()
+	userID, role := requestIdentity(r)
+	u, signedIn := server.CurrentUser(r)
+	admin := role == server.RoleAdmin
+	username := u.Username
+	if !signedIn {
+		username = "admin"
+	}
+	p, proxySource := a.snapshotFor(userID, role)
 	s, _ := config.LoadSession()
 	wr, _ := config.LoadWeRead()
 	var kindleEnv map[string]any
@@ -125,12 +244,13 @@ func (a *webApp) settings(w http.ResponseWriter, r *http.Request) {
 		"kindleEnv": kindleEnv,
 		"proxyEnv":  a.proxyEnv != "", "proxySource": proxySource,
 		"options": p.webOptions, "version": zlib.Version,
-		"signedIn": len(s.Cookies) > 0, "weRead": wr.Valid(),
+		"signedIn": len(s.Cookies) > 0, "weRead": admin && wr.Valid(),
 		"domain": firstNonEmpty(p.Domain, s.Domain), "domains": zlib.KnownDomains(), "root": a.root,
 		"deliveryFormats": deliveryFormats,
+		"isAdmin":         admin, "username": username, "role": role,
 		"configured": map[string]bool{
 			"Proxy": p.Proxy != "", "WeReadProxy": p.WeReadProxy != "",
-			"SMTP": p.SMTP != "", "Reader": p.Reader.Hash != "",
+			"SMTP": p.SMTP != "", "Reader": admin && p.Reader.Hash != "",
 		},
 	})
 }
@@ -142,7 +262,9 @@ func (o webOptions) searchDefaults() (*zlib.SearchOptions, error) {
 	})
 }
 
-func (p *webPreferences) validate() bool {
+func (p *webPreferences) validate() bool { return p.validateKindle(true) }
+
+func (p *webPreferences) validateKindle(checkKindle bool) bool {
 	for k, ptr := range map[string]*string{zlib.EnvDomain: &p.Domain, zlib.EnvProxy: &p.Proxy, wereadProxyEnv: &p.WeReadProxy, nameLayoutEnv: &p.Layout, searchExtensionsEnv: &p.Format} {
 		v, err := validateNonPathSetting(k, *ptr)
 		if err != nil {
@@ -186,7 +308,7 @@ func (p *webPreferences) validate() bool {
 	if p.OPDS && (strings.TrimSpace(p.User) == "" || strings.ContainsAny(p.User, ":\r\n") || p.Reader.Hash == "") {
 		return false
 	}
-	if p.Kindle != (zlib.KindleConfig{}) && p.Kindle.Validate() != nil {
+	if checkKindle && p.Kindle != (zlib.KindleConfig{}) && p.Kindle.Validate() != nil {
 		return false
 	}
 	return true
@@ -201,22 +323,54 @@ func (a *webApp) save(w http.ResponseWriter, r *http.Request) {
 	if !server.Read(w, r, &in) {
 		return
 	}
+	userID, role := requestIdentity(r)
+	admin := role == server.RoleAdmin
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	p := a.prefs
+	p := a.storedPrefsLocked(userID, role)
 	if env := a.kindleEnv; env != nil {
-		if in.SMTP != nil || (in.Options.Kindle != env.config && in.Options.Kindle != (zlib.KindleConfig{})) {
+		if in.SMTP != nil {
 			server.Fail(w, 400, "kindle_managed")
 			return
 		}
-		// The settings form also submits the read-only values on other tabs.
+		submitted := in.Options.Kindle
+		if submitted != (zlib.KindleConfig{}) {
+			if submitted.From != env.config.From || submitted.SMTPHost != env.config.SMTPHost ||
+				submitted.SMTPPort != env.config.SMTPPort || submitted.SMTPSecurity != env.config.SMTPSecurity ||
+				submitted.CheckContent != env.config.CheckContent {
+				server.Fail(w, 400, "kindle_managed")
+				return
+			}
+			to := strings.TrimSpace(submitted.To)
+			if to == "" || strings.EqualFold(to, strings.TrimSpace(env.config.To)) {
+				// Keep only a recipient override. Empty means use the server's.
+				p.Kindle = zlib.KindleConfig{}
+			} else {
+				p.Kindle = zlib.KindleConfig{To: to}
+			}
+		}
 		in.Options.Kindle = p.Kindle
-	}
-	if in.SMTP == nil && p.SMTP != "" && (p.Kindle.SMTPHost != in.Options.Kindle.SMTPHost || p.Kindle.From != in.Options.Kindle.From) {
-		server.Fail(w, 400, "smtp_password")
-		return
+	} else {
+		if in.SMTP == nil && p.SMTP != "" && (p.Kindle.SMTPHost != in.Options.Kindle.SMTPHost || p.Kindle.From != in.Options.Kindle.From) {
+			server.Fail(w, 400, "smtp_password")
+			return
+		}
+		if in.SMTP != nil {
+			p.SMTP = *in.SMTP
+		}
 	}
 	p.webOptions = in.Options
+	if !admin {
+		// Members can change their own appearance, search, download folder and
+		// Kindle settings. Server-wide values stay under the admin account.
+		p = withServerSettings(p, a.prefs)
+		if !p.validateKindle(a.kindleEnv == nil) {
+			server.Fail(w, 400, "invalid_settings")
+			return
+		}
+		a.savePreferencesLocked(w, userID, role, memberPrefs(p))
+		return
+	}
 	if in.UseProxyEnv {
 		if in.Proxy != nil || a.proxyEnv == "" {
 			server.Fail(w, 400, "invalid_settings")
@@ -230,9 +384,6 @@ func (a *webApp) save(w http.ResponseWriter, r *http.Request) {
 	if in.WeReadProxy != nil {
 		p.WeReadProxy = *in.WeReadProxy
 	}
-	if in.SMTP != nil {
-		p.SMTP = *in.SMTP
-	}
 	if in.Reader != nil {
 		if *in.Reader == "" {
 			p.Reader = server.Password{}
@@ -245,11 +396,11 @@ func (a *webApp) save(w http.ResponseWriter, r *http.Request) {
 			p.Reader = h
 		}
 	}
-	if !p.validate() {
+	if !p.validateKindle(a.kindleEnv == nil) {
 		server.Fail(w, 400, "invalid_settings")
 		return
 	}
-	a.savePreferencesLocked(w, p)
+	a.savePreferencesLocked(w, userID, role, p)
 }
 
 func (a *webApp) patchTheme(w http.ResponseWriter, r *http.Request) {
@@ -261,19 +412,31 @@ func (a *webApp) patchTheme(w http.ResponseWriter, r *http.Request) {
 		server.Fail(w, 400, "invalid_settings")
 		return
 	}
+	userID, role := requestIdentity(r)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	p := a.prefs
+	p := a.storedPrefsLocked(userID, role)
 	p.Theme = in.Theme
-	a.savePreferencesLocked(w, p)
+	a.savePreferencesLocked(w, userID, role, p)
 }
 
-func (a *webApp) savePreferencesLocked(w http.ResponseWriter, p webPreferences) {
-	if config.SaveWeb("preferences", p) != nil {
-		server.Fail(w, 500, "save_failed")
-		return
+func (a *webApp) savePreferencesLocked(w http.ResponseWriter, userID, role string, p webPreferences) {
+	if userID != "" && role == server.RoleMember {
+		if config.SaveWebUser(userID, "preferences", p) != nil {
+			server.Fail(w, 500, "save_failed")
+			return
+		}
+		if a.userPrefs == nil {
+			a.userPrefs = make(map[string]webPreferences)
+		}
+		a.userPrefs[userID] = p
+	} else {
+		if config.SaveWeb("preferences", p) != nil {
+			server.Fail(w, 500, "save_failed")
+			return
+		}
+		a.prefs = p
 	}
-	a.prefs = p
 	server.JSON(w, true)
 }
 

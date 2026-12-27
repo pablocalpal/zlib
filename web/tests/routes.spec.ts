@@ -175,6 +175,7 @@ test("library and settings deep links work on desktop and mobile", async ({
   };
   const sections = {
     Account: page.getByText("reader@example.com", { exact: true }),
+    Users: page.getByRole("heading", { name: "Add a user", exact: true }),
     Domain: page.getByLabel("Trusted mirror"),
     Network: page.getByLabel("Download retries"),
     Search: page.getByLabel("Results per page"),
@@ -458,8 +459,10 @@ test.describe("server-managed Kindle settings", () => {
     await page.goto(base + "/settings/kindle");
     const panel = page.locator(".preferences section");
     await expect(panel.getByText("Ready to send")).toBeVisible();
-    for (const text of [
+    await expect(panel.getByLabel("Kindle email")).toHaveValue(
       "reader@kindle.com",
+    );
+    for (const text of [
       "user@example.com",
       "smtp.example.com",
       "465",
@@ -468,7 +471,9 @@ test.describe("server-managed Kindle settings", () => {
     ]) {
       await expect(panel.getByText(text, { exact: true })).toBeVisible();
     }
-    await expect(panel.locator("input, select, button")).toHaveCount(0);
+    await expect(panel.locator("select")).toHaveCount(0);
+    await expect(panel.getByLabel("SMTP host")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Save Kindle email" })).toBeDisabled();
     await page.setViewportSize({ width: 320, height: 720 });
     await expect(panel.getByText("Ready to send")).toBeVisible();
     expect(

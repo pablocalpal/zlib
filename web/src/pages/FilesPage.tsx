@@ -143,7 +143,7 @@ export default function FilesPage({ s }: { s: Settings }) {
             {t("Set up Kindle", "设置 Kindle")}
           </Link>
         )}
-        {!s.weRead && (
+        {s.isAdmin && !s.weRead && (
           <Link className="more" to="/settings/weread">
             {t("Connect WeRead", "连接微信读书")}
           </Link>

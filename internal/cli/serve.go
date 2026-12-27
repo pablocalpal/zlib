@@ -116,6 +116,7 @@ type webApp struct {
 	client       func() (*zlib.Client, string, error)
 	mu           sync.RWMutex
 	prefs        webPreferences
+	userPrefs    map[string]webPreferences
 	proxyEnv     string
 	kindleEnv    *webKindleEnv
 	root         string
@@ -140,13 +141,14 @@ func newWeb(root string, out io.Writer) (http.Handler, error) {
 		return nil, err
 	}
 	m := http.NewServeMux()
+	admin := func(h http.HandlerFunc) http.Handler { return server.RequireAdmin(h) }
 	m.HandleFunc("GET /settings", a.settings)
 	m.HandleFunc("PUT /settings", a.save)
 	m.HandleFunc("PATCH /settings/theme", a.patchTheme)
-	m.HandleFunc("GET /metadata", a.metadataSettings)
-	m.HandleFunc("PUT /metadata", a.metadataSettings)
-	m.HandleFunc("POST /login", a.login)
-	m.HandleFunc("POST /logout", a.logout)
+	m.Handle("GET /metadata", admin(http.HandlerFunc(a.metadataSettings)))
+	m.Handle("PUT /metadata", admin(http.HandlerFunc(a.metadataSettings)))
+	m.Handle("POST /login", admin(http.HandlerFunc(a.login)))
+	m.Handle("POST /logout", admin(http.HandlerFunc(a.logout)))
 	m.HandleFunc("GET /doctor", a.doctor)
 	m.HandleFunc("GET /profile", a.profile)
 	m.HandleFunc("GET /books/{feed}", a.books)
@@ -161,7 +163,7 @@ func newWeb(root string, out io.Writer) (http.Handler, error) {
 	m.HandleFunc("GET /files/download", a.downloadFile)
 	m.HandleFunc("POST /files/deliver", a.deliverFile)
 	m.HandleFunc("DELETE /files", a.deleteFile)
-	m.HandleFunc("POST /weread/{action}", a.weRead)
+	m.Handle("POST /weread/{action}", admin(http.HandlerFunc(a.weRead)))
 	return server.New(out, m, a.catalog)
 }
 

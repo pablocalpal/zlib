@@ -119,6 +119,10 @@ func New(out io.Writer, api http.Handler, get func() Catalog) (http.Handler, err
 	mux.HandleFunc("GET /api/v1/session", a.status)
 	mux.HandleFunc("POST /api/v1/session", a.login)
 	mux.Handle("POST /api/v1/session/{action}", a.protect(http.HandlerFunc(a.manage)))
+	mux.Handle("GET /api/v1/users", a.protect(RequireAdmin(http.HandlerFunc(a.listUsers))))
+	mux.Handle("POST /api/v1/users", a.protect(RequireAdmin(http.HandlerFunc(a.createUser))))
+	mux.Handle("POST /api/v1/users/{id}/password", a.protect(RequireAdmin(http.HandlerFunc(a.resetUserPassword))))
+	mux.Handle("DELETE /api/v1/users/{id}", a.protect(RequireAdmin(http.HandlerFunc(a.deleteUser))))
 	mux.Handle("/api/v1/", a.protect(http.StripPrefix("/api/v1", api)))
 	apiNotFound := func(w http.ResponseWriter, _ *http.Request) { Fail(w, http.StatusNotFound, "not_found") }
 	mux.HandleFunc("/api", apiNotFound)

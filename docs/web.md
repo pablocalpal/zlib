@@ -2,9 +2,13 @@
 
 [README](../README.md) · [First sign-in](#first-sign-in) · [Using the library](#use-the-library) · [Backups and upgrades](#back-up-upgrade-and-roll-back) · [Troubleshooting](#troubleshooting)
 
-Each `zlib serve` instance connects to one Z-Library account. The Go binary
-serves the embedded web UI, JSON API and optional OPDS 1.2 catalog on one
-port. You need neither a database nor Node.js at runtime.
+Each `zlib serve` instance connects to one shared Z-Library account, and the web
+UI supports multiple users. The admin creates accounts in **Settings → Users**.
+Users share the Z-Library login, favorites, download history, session and saved
+server library. Each user has a separate password, appearance, search and
+download preferences, and Kindle delivery settings. The Go binary serves the
+embedded web UI, JSON API and optional OPDS 1.2 catalog on one port. You need
+neither a database nor Node.js at runtime.
 
 Choose a [release binary](#start-without-docker), [Docker Compose](#start-with-docker)
 or a [source build](#build-and-test). For a feature that has yet to ship,
@@ -141,28 +145,37 @@ GHCR visibility and optional Docker Hub publishing.
    chosen port if you changed it. You can switch languages on the sign-in page.
 2. Paste the latest **One-time setup token** from the terminal or container
    logs. Keep those logs private. Restarting before setup replaces the token.
-3. Create a separate **Admin password** of at least 12 characters and at most
-   256 UTF-8 bytes. It controls the server, including saved files and settings.
+3. Create the **Admin password** of at least 12 characters and at most
+   256 UTF-8 bytes. The admin username is `admin`. This account controls the
+   server, including saved files and server-wide settings.
 4. If **Connect Z-Library** appears, enter your Z-Library email and password.
    Leave **Mirror** on **Automatic** or choose a trusted mirror. Select
    **Connect**. A saved CLI session in the same data directory skips this step.
 5. On **Discover**, enter a title, author or ISBN. Open a result to check
    its language, edition and format before [choosing a destination](#use-the-library).
 
+To add more users, open **Settings → Users** as the admin. Create a username and
+a temporary password of at least 12 characters, then share them with the user.
+Members sign in with their own username and password. The admin can reset a
+member password or remove the account from the same page. Each member gets a
+separate Kindle email, sender and SMTP configuration under **Settings →
+Kindle**.
+
 **Sign out** ends this browser session. Sessions expire after 12 hours or
-when the server restarts. In **Settings → Security**, you can sign out other
-devices with or without changing the admin password. The saved Z-Library
+when the server restarts. In **Settings → Security**, each user can change
+their own password and sign out their other browsers. The saved Z-Library
 session survives these actions.
 
-Confirming **Settings → Account → Disconnect Z-Library** removes the saved
-login for every client sharing the data directory, including the CLI and
-OPDS. Saved files, local favorites, preferences and the WeRead login remain.
+Only the admin can connect or disconnect Z-Library. Confirming **Settings →
+Account → Disconnect Z-Library** removes the saved login for every client
+sharing the data directory, including the CLI, other web users and OPDS. Saved
+files, local favorites, preferences and the WeRead login remain.
 
 ## Storage and permissions
 
 | Contents | Binary default | Environment variable | Compose volume and mount |
 | --- | --- | --- | --- |
-| Admin password hash, library logins, favorites, preferences and cover cache | `~/.config/zlib/` | `ZLIB_DATA_DIR` | `data` at `/data` |
+| Admin and member password hashes, library logins, favorites, per-user preferences (including Kindle and SMTP settings) and cover cache | `~/.config/zlib/` | `ZLIB_DATA_DIR` | `data` at `/data` |
 | Saved books and temporary delivery files | `./downloads` | `ZLIB_DOWNLOAD_DIR` | `downloads` at `/downloads` |
 
 Keep the two directories separate. The admin can download, send or delete
@@ -176,8 +189,10 @@ ZLIB_DATA_DIR="$PWD/data" ZLIB_DOWNLOAD_DIR="$PWD/downloads" zlib serve
 
 Use the same paths each time. A change takes effect on restart and leaves
 existing data at its previous location. Protect the data directory and its
-backups. zlib hashes the admin and reader passwords. It needs readable
-Z-Library and WeRead sessions, proxy URLs and SMTP credentials.
+backups. zlib hashes the admin, member and reader passwords. It needs readable
+Z-Library and WeRead sessions, proxy URLs and SMTP credentials. Each member's
+preferences are saved in a separate `web-preferences-<user-id>.json` file in
+the data directory.
 
 The container runs as UID and GID 1000 with a read-only root filesystem.
 For bind mounts, create `./data` and `./downloads` with write access for that
@@ -358,14 +373,21 @@ The sun or moon in the toolbar saves light or dark mode immediately, even
 when you have unsaved edits in another field. To follow the device again,
 choose **Settings → Appearance → Theme → System** and save.
 
+The admin sees all sections. Members see **Appearance**, **Search**,
+**Download**, **Kindle**, **Security** and **About**. Server-wide settings,
+WeRead and OPDS stay with the admin account. Each member's saved preferences,
+including Kindle and SMTP settings, are kept separate from the admin's settings
+and from other members' settings.
+
 | Section | What to change |
 | --- | --- |
-| Domain | Select a trusted HTTPS mirror or automatic discovery. **Custom** accepts an already trusted origin. [Add your own mirror](configuration.md#your-own-mirrors) in the same data directory and restart to load it. |
-| Network | Set download retries and the [Z-Library proxy](#mirror-checks-in-docker). |
+| Users | Admin only. Add member accounts, reset their passwords or remove them. |
+| Domain | Admin only. Select a trusted HTTPS mirror or automatic discovery. **Custom** accepts an already trusted origin. [Add your own mirror](configuration.md#your-own-mirrors) in the same data directory and restart to load it. |
+| Network | Admin only. Set download retries and the [Z-Library proxy](#mirror-checks-in-docker). |
 | Search | Expand language and format lists for multiple selections. Clear a list to remove the restriction. **Custom** accepts years outside the presets. |
 | Download | Set a server subfolder such as `Books/Fiction` or leave it blank for the root. Avoid hidden directories and `..`. Select a filename or a pattern such as `{title} [{authors}]`. Existing files keep their names. |
 | Appearance | Preview Teal, Indigo, Amber or Rose in light, dark or system mode. Save the language and default grid or list view here too. |
-| Metadata | Save sources, result limit and keys separately. These apply to the next [CLI or TUI metadata lookup](metadata.md) using this data directory. Environment overrides still apply. |
+| Metadata | Admin only. Save sources, result limit and keys separately. These apply to the next [CLI or TUI metadata lookup](metadata.md) using this data directory. Environment overrides still apply. |
 | About | Check the running version and open the project on GitHub. |
 
 ### Send to Kindle or WeRead
@@ -375,12 +397,15 @@ open the corresponding settings without starting a download. After setup,
 choose **Back to book** if you started in book details. Use `/files` to
 send a saved copy.
 
-- **Settings → Kindle**. Add the sender to Amazon's approved list. Enter
-  the Kindle address, sender address, SMTP host, port, encryption mode and
-  SMTP password. Automatic uses TLS on port 465 and STARTTLS otherwise.
-  Re-enter the password after changing the sender or host. A successful
-  send means the mail server accepted the message. See [Kindle delivery](kindle.md).
-- **Settings → WeRead**. Select **Get login QR code**, scan with WeChat,
+- **Settings → Kindle**. Each user configures Kindle delivery for their own
+  account. Add the sender to Amazon's approved list. Enter the Kindle address,
+  sender address, SMTP host, port, encryption mode and SMTP password.
+  Automatic uses TLS on port 465 and STARTTLS otherwise. Re-enter the password
+  after changing the sender or host. A successful send means the mail server
+  accepted the message. Books sent from book details or **Server library** use
+  the Kindle settings and SMTP password of the signed-in user. See [Kindle
+  delivery](kindle.md).
+- **Settings → WeRead**. Admin only. Select **Get login QR code**, scan with WeChat,
   confirm on the phone, then select **Finish authorization** in the browser.
   If asked, enter the verification code on your phone and select **Finish
   authorization** again. Request a new QR code if it expires or you decline
@@ -407,7 +432,7 @@ The following variables also work without that file.
 
 | Variable | Value |
 | --- | --- |
-| `ZLIB_KINDLE_TO` | Kindle recipient, such as `reader@kindle.com` |
+| `ZLIB_KINDLE_TO` | Default Kindle recipient, such as `reader@kindle.com`. Each user can override it in **Settings → Kindle**. |
 | `ZLIB_KINDLE_FROM` | Approved sender, such as `user@example.com` |
 | `ZLIB_SMTP_HOST` | SMTP server, such as `smtp.example.com` |
 | `ZLIB_SMTP_PORT` | Provider port, usually `587` or `465` |
@@ -421,11 +446,19 @@ each change. A container restart alone keeps the previous environment.
 Restart a standalone server after editing its files. Keep environment files,
 container inspection output and expanded Compose configuration private.
 
-Setting any of these variables to a nonempty value makes **Settings → Kindle**
-read-only. Environment values override the matching fields in `kindle.json`.
-The password stays on the server. Missing fields appear in the panel and
-block delivery before any download. To manage delivery in the browser again,
-remove the variables and restart or recreate the service.
+Setting any of these variables to a nonempty value makes the sender and SMTP
+connection fields in **Settings → Kindle** read-only and shared by all users.
+Each user can still save their own **Kindle email**. When a user leaves that
+field blank, the server uses `ZLIB_KINDLE_TO` if it is set. Environment values
+override the matching fields in `kindle.json`. The password stays on the
+server. Missing fields appear in the panel and block delivery before any
+download. To edit the sender or SMTP connection in the browser again, remove
+the variables and restart or recreate the service.
+
+Without environment-managed Kindle settings, every user can enter and save
+their own Kindle address, sender, SMTP host, port, encryption mode and SMTP
+password in **Settings → Kindle**. Those values are stored only in that user's
+preferences file.
 
 ## Connect a reader
 
@@ -461,7 +494,7 @@ serves its own root path and needs a different port to run alongside it.
 3. **Verify.** Check `/healthz`, sign in again and verify **Settings → About**,
    **Favorites** and **Server library**. If first-time setup appears
    unexpectedly, stop and check the data path, mounts and Compose project
-   name before creating another admin password.
+   name before setting up the server again.
 4. **Roll back.** Stop the service. Keep a copy of any newer data. Restore
    the previous binary or image and, if needed, the matching data and
    downloads snapshots with their original permissions. Start and verify
@@ -485,7 +518,7 @@ named volumes, including credentials, preferences and saved books.
 | `serve` missing or `web assets missing` | Check `zlib version` and install a release with the UI, or [build both parts](#build-and-test). A plain `go install` skips Vite. |
 | GHCR reports a missing tag or denied access | Check `docker compose config --images`. Confirm the tag exists without a leading `v` and the package is accessible. Use a [local image](#local-image) before publication. |
 | Port already in use | Run `zlib serve --port 0` and open the printed URL. For Docker, change `ZLIB_PORT` in the Compose `.env` and run `docker compose up -d` again. |
-| Setup or sign-in fails | Use the newest setup token on first run and the server admin password thereafter. After too many attempts, wait one minute. |
+| Setup or sign-in fails | Use the newest setup token on first run. After setup, sign in as `admin` with the admin password. Members sign in with their own username and password. After too many attempts, wait one minute. |
 | No reachable mirror or expired library login | In **Diagnostics**, select **Check mirrors**, then **Use mirror** on a reachable result. Check the server proxy. Reconnect under **Settings → Account**. |
 | An interrupted or empty download | Check the network and mirror. Check history and quota before repeating a new download. Saved copies support HTTP range requests if the browser can resume a transfer. |
 | Cannot save a file | For device downloads, check local free space and write permissions. For server copies, also check the relative folder and filesystem support for hard links. |
