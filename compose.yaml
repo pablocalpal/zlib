@@ -1,6 +1,6 @@
 services:
   zlib:
-    image: ${ZLIB_IMAGE:-ghcr.io/heartleo/zlib:latest}
+    image: ${ZLIB_IMAGE:-ghcr.io/pablocalpal/zlib:latest}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ZLIB_PORT:-18765}:18765"
